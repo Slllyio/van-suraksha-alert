@@ -1,7 +1,7 @@
 {
-  "alert_id": "GUNA-2026-12-05-000fires",
-  "generated_at": "2026-12-05T13:43:48.230649+05:30",
-  "target_date": "2026-12-05",
+  "alert_id": "GUNA-2026-12-06-000fires",
+  "generated_at": "2026-12-06T13:29:04.393992+05:30",
+  "target_date": "2026-12-06",
   "bulletin_severity": "CLEAR",
   "fires_detected": 0,
   "n_critical": 0,
@@ -11,13 +11,13 @@
   "forest_mask_used": true,
   "peak_frp_mw": 0.0,
   "fwi": {
-    "value": 7.3,
+    "value": 7.4,
     "danger_class": "Moderate",
     "ffmc": 84.6,
-    "dmc": 49.5,
-    "dc": 259.4,
+    "dmc": 50.1,
+    "dc": 262.1,
     "isi": 2.0,
-    "bui": 67.0,
+    "bui": 67.8,
     "temp_c": 16.4,
     "rh_pct": 71.6,
     "wind_kmh": 0.0
