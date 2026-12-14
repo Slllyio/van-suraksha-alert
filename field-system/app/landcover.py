@@ -74,6 +74,29 @@ class WorldCover:
         out = self.classes(lat, lon, radius_km)
         return None if out is None else float((out == CROP).mean())
 
+    def row_classes(self, lat, lons):
+        """WorldCover class at one latitude for an array of longitudes (None outside the tiles)."""
+        import numpy as np
+        with _lock:
+            res = 1 / 12000
+            la0 = 3 * math.floor(lat / 3)
+            i = int((la0 + 3 - lat) / res)
+            if not 0 <= i < 36000:
+                return None
+            out = np.empty(len(lons), np.uint8)
+            lo0s = 3 * np.floor(np.asarray(lons) / 3)
+            for lo0 in np.unique(lo0s):
+                m = lo0s == lo0
+                tile = f"N{la0:02d}E{int(lo0):03d}"
+                j = ((np.asarray(lons)[m] - lo0) / res).astype(int).clip(0, 35999)
+                vals = np.empty(len(j), np.uint8)
+                for bj in np.unique(j // 1024):
+                    k = (j // 1024) == bj
+                    blk = self._block(tile, i // 1024, int(bj))
+                    vals[k] = blk[i % 1024, j[k] % 1024]
+                out[m] = vals
+            return out
+
     def classes(self, lat, lon, radius_km):
         """WorldCover class of every 10 m pixel within radius_km of the point (None outside the tiles)."""
         with _lock:

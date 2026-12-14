@@ -24,7 +24,7 @@ eNetra users stay in eNetra. Each call passes the eNetra user ID as `staff_exter
 
 `GET /api/v1/alerts?since=2026-10-14T00:00:00Z&division=Guna&beat_uid=067-002-015&status=new`
 
-This returns GeoJSON. One feature per alert. For `since`, pass the `generated_utc` of the previous answer: every change to an alert (new points, a report, a review or send-back, "reached") moves its `updated_utc`, so a poll misses none of them. `division` and `range_name` (`Division:Range` when the name repeats) are applied before `limit`. `view=guard` leaves out the officials-only hints (`cause_sample`, `control_burn`, `big_fire`, `direction`, `still_burning`, `runway`, `spread_24h`, `burn_scar`) for lists shown on a guard's phone; the answers to a guard's report and chance find use that view already.
+This returns GeoJSON. One feature per alert. For `since`, pass the `generated_utc` of the previous answer: every change to an alert (new points, a report, a review or send-back, "reached") moves its `updated_utc`, so a poll misses none of them. `division` and `range_name` (`Division:Range` when the name repeats) are applied before `limit`. `view=guard` leaves out the officials-only hints (`cause_sample`, `control_burn`, `big_fire`, `direction`, `still_burning`, `runway`, `spread_24h`, `burn_scar`, `burn_status`, `burnt_ha`) for lists shown on a guard's phone; the answers to a guard's report and chance find use that view already.
 
 ```json
 {"id": 17, "status": "new", "outcome": null, "lat": 25.00838, "lon": 77.14545,
@@ -114,6 +114,8 @@ The response looks like this:
 Field-proven anti-fraud rules are built in. A GPS accuracy of exactly 0 m, typical of fake-GPS apps, is flagged and downgrades the proof. Accuracy worse than 50 m is flagged `gps_rough`.
 
 A burn scar from the burn-scar-per-alert work must never mark a visit false on its own. Uttarakhand's ground-checked real fires averaged about 0.15 ha, far below what satellites map.
+
+**Photo distance rule (from 14 Dec 2026):** `distance_km` and `far_from_fire` are measured from the alert's `evidence_zone` (see "eNetra app 5.0 fields" below), so a photo counts when it is within 200 m of the mapped burnt outline, or within 500 m (VIIRS) / 1 km (MODIS) of a fire point when there is no outline yet. Before this it was 1 km from the points (1.5 km for MODIS-only alerts).
 
 `recheck: true` means this visit was picked at random (7%) for an in-person check by the range officer. Show it to the range officer, not the guard.
 
@@ -440,3 +442,37 @@ The catch rates (71/68% of fires, 46/48% of brand-new fires, 83/82% of beats) ar
 VIIRS look, or null when that look is over 24 h old. Properties: `from_look_utc`, `valid_until_utc`, `area_ha`, `extra_ha`,
 `radius_m`, `rule_extra_ha`, `method`, `model` (`ratapani` near Ratapani, else `mp`: trained on Ratapani + 2,600 MP fires, docs/spread24/MP_RETRAIN.md), `zero_frp_dots`, `note`. Officials only: do not show it to guards. Replay on 818 unseen
 fires: overlap with the scar 0.460 vs 0.447 for the old rule (docs/spread24/README.md). Recomputed on every request (under 1 s).
+
+## eNetra app 5.0 fields (14 Dec 2026, FIRE_API_V5.md; Akkshay chose "Yes, add them")
+
+Every alert in `GET /api/v1/alerts` and `GET /api/v1/alerts/{id}` now also carries:
+
+| Field | Values | Meaning |
+|---|---|---|
+| `burn_status` | `waiting`, `scar`, `faint`, `none`, `no_clear_image` | The burn-scar check in one word. `waiting` = not checked yet or no clear image since the fire; `none` = no scar visible (never a false alert, see `burn_scar` above). Officials only. |
+| `burnt_ha` | number or `null` | Mapped burnt area in hectares, only when `burn_status` is `scar` or `faint`. Officials only. |
+| `satellite` | `VIIRS`, `MODIS` | `VIIRS` when any point of the alert is VIIRS (375 m), else `MODIS` (1 km). |
+| `pass` | `Day`, `Night` | Day or night pass of the first point. |
+
+`view=guard` leaves out `burn_status` and `burnt_ha` (scar results are officials-only, Oct 2026 rule); `satellite` and `pass` stay.
+
+`GET /api/v1/alerts/{id}` also adds `evidence_zone`, the area a field photo must fall in:
+
+```json
+{"type": "outline", "radius_m": 200, "forest_clipped": true, "geo": {"type": "Polygon", "coordinates": [...]}}
+{"type": "points",  "radius_m": 500, "geo": {"type": "MultiPoint", "coordinates": [[77.1454, 25.0083]]}}
+```
+
+- `outline`: the burnt outline (scar `yes` or `faint`), clipped to forest (ESA WorldCover tree, shrub and grass classes) so crop fields next to the forest drop out. A photo counts within 200 m of it. `forest_clipped: false` means the forest map could not be read and the outline is unclipped. Switch clipping off with `FS_FOREST_CLIP=0`.
+- `points`: no outline yet, so the zone is the fire points with a 500 m radius (VIIRS) or 1 km (MODIS only).
+- Coordinates are `[lon, lat]` (GeoJSON order).
+
+`GET /api/v1/alerts/{id}/zone_check?lat=..&lon=..` answers whether a photo position is inside the zone, so eNetra's upload can refuse it with the same rule our report check uses:
+
+```json
+{"inside": false, "distance_m": 655, "zone_type": "outline", "radius_m": 200,
+ "message": "Photo is 655 m from the burnt area; it must be within 200 m."}
+```
+
+`message` is plain text for the officer when `inside` is false. 404 = unknown alert, 409 = alert without a zone (a patrol cell, not a satellite fire). Tested in `scripts/api_v1_test.py`.
+

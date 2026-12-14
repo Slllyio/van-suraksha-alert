@@ -104,10 +104,10 @@ def check_photo(meta, ex, place, first_seen, seen_hash, now_utc=None):
     lat, lon = ex.get("lat"), ex.get("lon")
     if lat is None:
         lat, lon = meta.get("dev_lat"), meta.get("dev_lon")
-    km = place.km(lat, lon)
+    km = place.photo_km_at(lat, lon) if hasattr(place, "photo_km_at") else place.km(lat, lon)
     if km is None:
         flags.append("no_location")
-    elif km > place.photo_km:
+    elif km > place.photo_km + 1e-9:
         flags.append("outside_cell" if place.geom is not None else "far_from_fire")
     if ex.get("lat") is not None and meta.get("dev_lat") is not None:
         if haversine_km(ex["lat"], ex["lon"], meta["dev_lat"], meta["dev_lon"]) > 1.0:

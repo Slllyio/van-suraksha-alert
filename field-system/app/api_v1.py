@@ -13,7 +13,7 @@ from fastapi import Depends, File, Form, Header, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from . import config, db, firms, pilot, webhook
+from . import config, db, enetra, firms, pilot, webhook
 from .server import BEATS_REF, app, do_review, load_meta, read_photos, record_chance, record_positions, record_report, now
 from .hint import safe
 
@@ -54,7 +54,8 @@ def _search_m(con, iid):
     return search_m(con, iid)
 
 
-OFFICIALS_ONLY = ("cause_sample", "control_burn", "big_fire", "direction", "still_burning", "runway", "spread_24h", "burn_scar")
+OFFICIALS_ONLY = ("cause_sample", "control_burn", "big_fire", "direction", "still_burning", "runway", "spread_24h", "burn_scar",
+                  "burn_status", "burnt_ha")   # scar results stay officials-only (Akkshay, Oct 2026)
 
 
 def alert_json(con, r, full=False, view="official"):
@@ -111,7 +112,7 @@ def _alert_json(con, r, full=False):
         if full:   # likely burnt ground 24 h after the latest VIIRS look (GeoJSON Feature); null when that look is over 24 h old
             from . import spread24
             out["spread_24h"] = safe(spread24.for_incident, con, r["id"], now())
-    pts = con.execute("""SELECT source, lat, lon, acq_utc, frp, daynight, fsi_division, fsi_range, fsi_beat, fsi_compartment
+    pts = con.execute("""SELECT source, instrument, lat, lon, acq_utc, frp, daynight, fsi_division, fsi_range, fsi_beat, fsi_compartment
                          FROM detections WHERE incident_id=?""", (r["id"],)).fetchall()
     fsi = [x for x in pts if x["fsi_beat"]]
     tags = con.execute("""SELECT t.beat, t.compartment FROM fsi_tags t JOIN detections x ON x.id = t.detection_id
@@ -126,6 +127,10 @@ def _alert_json(con, r, full=False):
     # Burn scar from Sentinel-2/Landsat (burn-scar thread). none_visible is NOT a false alert:
     # small, litter-only or under-canopy fires leave no visible scar. Support for the visit only.
     out["burn_scar"] = safe(scars.for_points, pts, with_geometry=full)   # outline (GeoJSON) only on the detail call
+    if pts:   # eNetra app 5.0 fields (FIRE_API_V5.md): burn_status, burnt_ha, satellite, pass; evidence_zone on the detail call
+        out.update(enetra.fields(pts, out["burn_scar"]))
+        if full:
+            out["evidence_zone"] = safe(enetra.evidence_zone, pts, out["burn_scar"])
     # Fire spreads into nearby unburned forest over the next days: in Ratapani 93% of first burns in
     # never-burned cells had a fire within 1 km in the 7 days before (FSI scouting, cold_start_cells.md).
     # watch_nearby: keep forest within 1 km on watch for 7 days. near_recent: earlier alerts within
@@ -194,6 +199,24 @@ def v1_alert(iid: int):
         if not r:
             raise HTTPException(404)
         return alert_json(con, r, full=True)
+
+
+@app.get("/api/v1/alerts/{iid}/zone_check", dependencies=[Depends(service)])
+def v1_zone_check(iid: int, lat: float, lon: float):
+    """For eNetra's evidence upload (FIRE_API_V5.md section 5): is this photo position inside the alert's evidence
+    zone? Answers the distance, the zone's radius and, when outside, the officer-facing `message` to return with a 4xx."""
+    with db.tx() as con:
+        r = con.execute("SELECT * FROM incidents WHERE id=?", (iid,)).fetchone()
+        if not r:
+            raise HTTPException(404)
+        place = pilot.Place.of(con, r)
+    z = place.zone
+    if z is None:
+        raise HTTPException(409, "this alert has no evidence zone (not a satellite fire alert)")
+    m = enetra.zone_distance_m(z, lat, lon)
+    inside = m is not None and m <= z["radius_m"]
+    return {"inside": inside, "distance_m": None if m is None else round(m), "zone_type": z["type"],
+            "radius_m": z["radius_m"], "message": None if inside else enetra.refusal_text(m, z)}
 
 
 @app.post("/api/v1/alerts/{iid}/reports", dependencies=[Depends(service)])

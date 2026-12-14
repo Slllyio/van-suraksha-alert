@@ -14,6 +14,21 @@ a = fc["features"][0]["properties"]
 lat, lon = a["lat"], a["lon"]
 one = s.get(f"{B}/api/v1/alerts/{a['id']}", headers=H).json()
 print("points", [(p["source"], p["forest_share"]) for p in one["points"]])
+# eNetra app 5.0 fields (FIRE_API_V5.md): every alert carries them; the detail call adds the evidence zone
+for k in ("burn_status", "satellite", "pass", "burnt_ha"):
+    assert k in a, (k, a)
+assert a["burn_status"] in ("waiting", "scar", "faint", "none", "no_clear_image"), a["burn_status"]
+assert a["satellite"] in ("VIIRS", "MODIS") and a["pass"] in ("Day", "Night", None), a
+z = one["evidence_zone"]
+assert z["type"] in ("outline", "points") and z["radius_m"] in (200, 500, 1000), z
+assert z["type"] != "points" or z["radius_m"] == (500 if a["satellite"] == "VIIRS" else 1000), (z, a["satellite"])
+g = s.get(B + "/api/v1/alerts?view=guard", headers=H).json()["features"][0]["properties"]
+assert "burn_status" not in g and "burnt_ha" not in g and "satellite" in g, g   # scar results stay officials-only
+zc = s.get(f"{B}/api/v1/alerts/{a['id']}/zone_check?lat={lat}&lon={lon}", headers=H).json()
+assert zc["inside"] and zc["distance_m"] == 0, zc
+far = s.get(f"{B}/api/v1/alerts/{a['id']}/zone_check?lat={lat + 0.02}&lon={lon}", headers=H).json()
+assert not far["inside"] and far["distance_m"] > 2000 and "must be within" in far["message"], far
+print("enetra5", a["burn_status"], a["satellite"], a["pass"], z["type"], z["radius_m"], far["message"])
 
 r = s.post(B + "/api/v1/positions", headers=H, json={"staff_external_id": "enetra-u-17", "staff_name": "Guard (eNetra)",
            "beat_uids": a["all_beat_uids"], "positions": [{"lat": lat - 0.02, "lon": lon, "acc_m": 8}, {"lat": lat + 0.0008, "lon": lon, "acc_m": 6}]})

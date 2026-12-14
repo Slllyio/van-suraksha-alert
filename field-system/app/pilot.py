@@ -51,7 +51,8 @@ class Place:
 
     @classmethod
     def of(cls, con, inc):
-        dets = [dict(x) for x in con.execute("SELECT lat, lon, instrument FROM detections WHERE incident_id=?", (inc["id"],))]
+        dets = [dict(x) for x in con.execute("SELECT lat, lon, instrument, acq_utc, daynight FROM detections WHERE incident_id=?",
+                                             (inc["id"],))]
         geom = shape(json.loads(inc["cell_geom"])) if inc["cell_geom"] else None
         if not dets and geom is None:   # chance find: its own position, judged like a VIIRS point
             dets = [{"lat": inc["lat"], "lon": inc["lon"], "instrument": "VIIRS"}]
@@ -70,10 +71,37 @@ class Place:
         return min(haversine_km(lat, lon, d["lat"], d["lon"]) for d in self.dets)
 
     @property
+    def zone(self):
+        """eNetra's evidence zone for a satellite alert (enetra.evidence_zone): the forest-clipped burnt outline
+        once found, else the fire points. Looked up on first use, so places built only for positions stay cheap."""
+        if self.geom is not None or not self.dets or "acq_utc" not in self.dets[0]:
+            return None
+        if not hasattr(self, "_zone"):
+            from . import enetra, scars
+            try:
+                self._zone = enetra.evidence_zone(self.dets, scars.for_points(self.dets, with_geometry=True))
+            except Exception:
+                self._zone = None
+        return self._zone
+
+    def photo_km_at(self, lat, lon):
+        """Distance a photo is judged by: from the evidence zone's shape when there is one, else from the place."""
+        z = self.zone
+        if z is not None:
+            from . import enetra
+            m = enetra.zone_distance_m(z, lat, lon)
+            return None if m is None else m / 1000.0
+        return self.km(lat, lon)
+
+    @property
     def photo_km(self):
-        """Photos farther than this are flagged."""
+        """Photos farther than this are flagged. Satellite alerts use eNetra's zone (outline + 200 m, else 500 m
+        from a VIIRS point or 1 km for MODIS-only alerts), the same rule eNetra's upload check refuses by."""
         if self.geom is not None:
             return config.CELL_MARGIN_KM
+        z = self.zone
+        if z is not None:
+            return z["radius_m"] / 1000.0
         return max(config.MAX_PHOTO_KM.get(d["instrument"], 1.0) for d in self.dets)
 
     @property

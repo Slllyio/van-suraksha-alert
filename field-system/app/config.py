@@ -53,6 +53,8 @@ MAX_BODY = int(float(os.environ.get("FS_MAX_BODY_MB", "100")) * 2 ** 20)
 # 10 m pixels within the fire pixel's footprint; below this a point creates no field task.
 # 0.10 keeps 93.5% of Ratapani's Feb-May 2024 VIIRS points and 15% of MP in-beat points in Oct 2026.
 FOREST_FILTER = os.environ.get("FS_FOREST_FILTER", "1") == "1"
+# Scar outlines sent to eNetra are clipped to WorldCover tree/shrub/grass (eNetra BE-11); 0 sends them unclipped.
+FOREST_CLIP = os.environ.get("FS_FOREST_CLIP", "1") == "1"
 FOREST_MIN = float(os.environ.get("FS_FOREST_MIN", "0.10"))
 # Phone within this distance of a fire point counts as "reached" (Odisha uses 200 m).
 ARRIVE_KM = float(os.environ.get("FS_ARRIVE_KM", "0.2"))
