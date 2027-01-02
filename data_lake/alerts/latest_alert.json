@@ -1,7 +1,7 @@
 {
-  "alert_id": "GUNA-2027-01-01-000fires",
-  "generated_at": "2027-01-01T12:57:27.220368+05:30",
-  "target_date": "2027-01-01",
+  "alert_id": "GUNA-2027-01-02-000fires",
+  "generated_at": "2027-01-02T12:25:59.993728+05:30",
+  "target_date": "2027-01-02",
   "bulletin_severity": "CLEAR",
   "fires_detected": 0,
   "n_critical": 0,
